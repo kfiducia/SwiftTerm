@@ -288,7 +288,10 @@ extension TerminalView: UITextInput {
         endTextInputEdit()
     }
 
-    func resetInputBuffer (_ loc: String = #function)
+    /// Forget what the soft keyboard thinks is on the line. Call it after the app changes
+    /// the line without the keyboard (keys sent directly, a paste, a cleared line): left
+    /// stale, an autocorrection sends backspaces for text that is no longer there.
+    public func resetInputBuffer (_ loc: String = #function)
     {
         uitiLog("resetInputBuffer() from \(loc) \(textInputStateDescription())")
         beginTextInputEdit()
