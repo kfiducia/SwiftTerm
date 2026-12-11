@@ -1239,6 +1239,11 @@ open class TerminalView: UIScrollView, UITextInputTraits, UIKeyInput, UIScrollVi
     {
         guard gestureRecognizer.view != nil,
               gestureRecognizer.state == .ended else { return }
+        // The tap that caught a flick only stops it, as on a scroll view: no click, no link.
+        if tapStoppedWheelMomentum {
+            tapStoppedWheelMomentum = false
+            return
+        }
 
         let tapHit = calculateTapHit(gesture: gestureRecognizer).grid
         let touchType = (gestureRecognizer as? TerminalTapGestureRecognizer)?.touchType
@@ -1456,7 +1461,8 @@ open class TerminalView: UIScrollView, UITextInputTraits, UIKeyInput, UIScrollVi
             forwardWheelDrag(distance: travelled, gestureRecognizer: gestureRecognizer)
         case .ended:
             startWheelMomentum(velocity: gestureRecognizer.velocity(in: self).y,
-                               point: gestureRecognizer.location(in: self))
+                               point: gestureRecognizer.location(in: self),
+                               modifiers: gestureRecognizer.modifierFlags)
         case .cancelled, .failed:
             wheelDragAccumulator.reset()
         default:
@@ -1471,13 +1477,17 @@ open class TerminalView: UIScrollView, UITextInputTraits, UIKeyInput, UIScrollVi
     private var wheelMomentum: CADisplayLink?
     private var wheelMomentumVelocity: CGFloat = 0
     private var wheelMomentumPoint: CGPoint = .zero
+    /// Held from the lift, so Shift (scroll locally) still holds for the flick.
+    private var wheelMomentumModifiers: UIKeyModifierFlags = []
+    /// A touch landed during a flick: the tap it makes only stops the flick.
+    private var tapStoppedWheelMomentum = false
 
     /// Below this (points per second) a lift is a stop, not a flick.
     static let wheelMomentumMinimumVelocity: CGFloat = 150
     /// UIScrollView's normal deceleration: the speed kept after each millisecond.
     static let wheelMomentumDecelerationRate: CGFloat = UIScrollView.DecelerationRate.normal.rawValue
 
-    private func startWheelMomentum(velocity: CGFloat, point: CGPoint) {
+    private func startWheelMomentum(velocity: CGFloat, point: CGPoint, modifiers: UIKeyModifierFlags) {
         stopWheelMomentum()
         guard abs(velocity) >= Self.wheelMomentumMinimumVelocity else {
             wheelDragAccumulator.reset()
@@ -1485,6 +1495,7 @@ open class TerminalView: UIScrollView, UITextInputTraits, UIKeyInput, UIScrollVi
         }
         wheelMomentumVelocity = velocity
         wheelMomentumPoint = point
+        wheelMomentumModifiers = modifiers
         let link = CADisplayLink(target: WheelMomentumTarget(self), selector: #selector(WheelMomentumTarget.tick(_:)))
         link.add(to: .main, forMode: .common)
         wheelMomentum = link
@@ -1498,6 +1509,7 @@ open class TerminalView: UIScrollView, UITextInputTraits, UIKeyInput, UIScrollVi
 
     /// A finger landing stops a flick, as it would on a scroll view.
     open override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        tapStoppedWheelMomentum = wheelMomentum != nil
         stopWheelMomentum()
         super.touchesBegan(touches, with: event)
     }
@@ -1509,7 +1521,7 @@ open class TerminalView: UIScrollView, UITextInputTraits, UIKeyInput, UIScrollVi
         // The distance covered this frame under exponential decay.
         let distance = wheelMomentumVelocity * (decay - 1) / Foundation.log(Self.wheelMomentumDecelerationRate) / 1000
         wheelMomentumVelocity *= decay
-        forwardWheel(distance: distance, point: wheelMomentumPoint, modifiers: [],
+        forwardWheel(distance: distance, point: wheelMomentumPoint, modifiers: wheelMomentumModifiers,
                      accumulator: &wheelDragAccumulator)
         if abs(wheelMomentumVelocity) < Self.wheelMomentumMinimumVelocity / 3 {
             stopWheelMomentum()
