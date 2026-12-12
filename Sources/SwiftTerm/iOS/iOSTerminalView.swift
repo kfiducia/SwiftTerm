@@ -231,6 +231,16 @@ open class TerminalView: UIScrollView, UITextInputTraits, UIKeyInput, UIScrollVi
         }
     }
 
+    /**
+     * When true, a single tap on the view while it does not have focus (the software keyboard is
+     * down) only makes the view first responder, even if the application tracks the mouse. That
+     * tap is not reported as a click; taps once the view has focus are reported as usual.
+     *
+     * When false (the default), an application that tracks the mouse receives that first tap as a
+     * click, and a double tap brings up the keyboard.
+     */
+    public var tapFocusesBeforeMouseReporting: Bool = false
+
     /// Where the view copies the selected text each time the user completes
     /// a selection gesture. iOS and visionOS have no primary selection, thus
     /// only ``CopyOnSelectMode/clipboard`` and ``CopyOnSelectMode/both`` copy,
@@ -1254,8 +1264,11 @@ open class TerminalView: UIScrollView, UITextInputTraits, UIKeyInput, UIScrollVi
 
         // A tracking application owns the click even while the software keyboard is dismissed.
         // Spending the first tap only on focus makes TUI controls unreachable from a phone.
+        // Hosts can opt out with `tapFocusesBeforeMouseReporting`, so a tap always brings the keyboard back.
         if !isFirstResponder,
-           tapAction(tapCount: 1, gestureRecognizer: gestureRecognizer) == .forwardClick {
+           TerminalTapPolicy.forwardsUnfocusedTap(
+            action: tapAction(tapCount: 1, gestureRecognizer: gestureRecognizer),
+            focusFirst: tapFocusesBeforeMouseReporting) {
             _ = forwardTap(at: gestureRecognizer.location(in: self))
             return
         }
@@ -1479,6 +1492,8 @@ open class TerminalView: UIScrollView, UITextInputTraits, UIKeyInput, UIScrollVi
     private var wheelMomentumPoint: CGPoint = .zero
     /// Held from the lift, so Shift (scroll locally) still holds for the flick.
     private var wheelMomentumModifiers: UIKeyModifierFlags = []
+    /// Where the flick's wheel travel went when the finger lifted; the flick stops if that changes.
+    private var wheelMomentumRoute: ProgramScrollRoute = .none
     /// A touch landed during a flick: the tap it makes only stops the flick.
     private var tapStoppedWheelMomentum = false
 
@@ -1489,10 +1504,12 @@ open class TerminalView: UIScrollView, UITextInputTraits, UIKeyInput, UIScrollVi
 
     private func startWheelMomentum(velocity: CGFloat, point: CGPoint, modifiers: UIKeyModifierFlags) {
         stopWheelMomentum()
-        guard abs(velocity) >= Self.wheelMomentumMinimumVelocity else {
+        let route = withTerminal { programScrollRouteLocked($0, modifiers: modifiers) }
+        guard abs(velocity) >= Self.wheelMomentumMinimumVelocity, route != .none else {
             wheelDragAccumulator.reset()
             return
         }
+        wheelMomentumRoute = route
         wheelMomentumVelocity = velocity
         wheelMomentumPoint = point
         wheelMomentumModifiers = modifiers
@@ -1515,7 +1532,14 @@ open class TerminalView: UIScrollView, UITextInputTraits, UIKeyInput, UIScrollVi
     }
 
     fileprivate func wheelMomentumTick(_ link: CADisplayLink) {
-        guard allowMouseReporting else { stopWheelMomentum(); return }
+        // The same routing the drag used: if the application left mouse tracking (or the host
+        // turned reporting off) mid-flick, the flick ends here instead of ticking on for seconds.
+        let route = withTerminal { programScrollRouteLocked($0, modifiers: wheelMomentumModifiers) }
+        guard ProgramScrollRouting.momentumContinues(startedOn: wheelMomentumRoute, now: route) else {
+            stopWheelMomentum()
+            wheelDragAccumulator.reset()
+            return
+        }
         let elapsed = CGFloat(max(0, link.targetTimestamp - link.timestamp))
         let decay = pow(Self.wheelMomentumDecelerationRate, elapsed * 1000)
         // The distance covered this frame under exponential decay.
@@ -1563,13 +1587,7 @@ open class TerminalView: UIScrollView, UITextInputTraits, UIKeyInput, UIScrollVi
 
         // Keep routing, coordinate conversion, and reports in one terminal operation.
         let cursorLines = withTerminal { terminal -> Int in
-            let route = ProgramScrollRouting.route(
-                allowMouseReporting: allowMouseReporting,
-                shiftBypassesMouseReporting:
-                    modifiers.contains(.shift) && !terminal.mouseShiftCapture,
-                mouseTracking: terminal.mouseMode != .off,
-                alternateBuffer: terminal.isDisplayBufferAlternate,
-                alternateScrollMode: terminal.alternateScrollMode)
+            let route = programScrollRouteLocked(terminal, modifiers: modifiers)
             guard route != .none else {
                 accumulator.reset()
                 return 0
@@ -1627,6 +1645,17 @@ open class TerminalView: UIScrollView, UITextInputTraits, UIKeyInput, UIScrollVi
                 sendKeyDown()
             }
         }
+    }
+
+    /// Where wheel travel goes right now: reports, cursor keys, or nowhere. Call with the terminal lock held.
+    private func programScrollRouteLocked(_ terminal: Terminal, modifiers: UIKeyModifierFlags) -> ProgramScrollRoute {
+        ProgramScrollRouting.route(
+            allowMouseReporting: allowMouseReporting,
+            shiftBypassesMouseReporting:
+                modifiers.contains(.shift) && !terminal.mouseShiftCapture,
+            mouseTracking: terminal.mouseMode != .off,
+            alternateBuffer: terminal.isDisplayBufferAlternate,
+            alternateScrollMode: terminal.alternateScrollMode)
     }
 
     @objc func handlePointerScroll(_ gestureRecognizer: UIPanGestureRecognizer) {
