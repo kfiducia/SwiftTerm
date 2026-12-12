@@ -6367,6 +6367,14 @@ struct ProgramScrollRouting {
         return .none
     }
 
+    /// Whether a flick's momentum keeps going on this frame. It stops as soon as the drag that
+    /// started it would no longer go the same way: when the application turns mouse tracking off
+    /// (or the host clears `allowMouseReporting`) mid-flick, the rest of the flick must neither
+    /// keep the display link running nor turn into cursor keys through Alternate Scroll Mode.
+    static func momentumContinues(startedOn: ProgramScrollRoute, now: ProgramScrollRoute) -> Bool {
+        now != .none && now == startedOn
+    }
+
     /// An alternate buffer is captured even when Alternate Scroll Mode is reset. It has no local
     /// scrollback, so allowing UIScrollView to pan it only exposes empty space.
     static func capturesGesture(

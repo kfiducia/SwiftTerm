@@ -119,5 +119,24 @@ import Testing
             mouseTracking: false,
             alternateBuffer: true))
     }
+
+    /// A flick into a mouse-tracking application stops when the application leaves mouse mode
+    /// (or reporting is turned off): it must not tick on, nor turn into cursor keys.
+    @Test func momentumStopsWhenTheRouteChanges() {
+        #expect(ProgramScrollRouting.momentumContinues(startedOn: .mouse, now: .mouse))
+        #expect(ProgramScrollRouting.momentumContinues(startedOn: .cursorKeys, now: .cursorKeys))
+        #expect(!ProgramScrollRouting.momentumContinues(startedOn: .mouse, now: .none))
+        #expect(!ProgramScrollRouting.momentumContinues(startedOn: .mouse, now: .cursorKeys))
+        #expect(!ProgramScrollRouting.momentumContinues(startedOn: .cursorKeys, now: .mouse))
+        #expect(!ProgramScrollRouting.momentumContinues(startedOn: .none, now: .none))
+        // Mouse tracking turned off in the main buffer: the drag's route becomes .none.
+        let afterMouseOff = ProgramScrollRouting.route(
+            allowMouseReporting: true,
+            shiftBypassesMouseReporting: false,
+            mouseTracking: false,
+            alternateBuffer: false,
+            alternateScrollMode: true)
+        #expect(!ProgramScrollRouting.momentumContinues(startedOn: .mouse, now: afterMouseOff))
+    }
 }
 #endif

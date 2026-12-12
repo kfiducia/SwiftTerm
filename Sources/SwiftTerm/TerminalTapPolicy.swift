@@ -38,6 +38,13 @@ enum TerminalTapPolicy {
         tapActivates && !isPointer
     }
 
+    /// Whether a single tap on a view without focus goes to a mouse-tracking application as a
+    /// click. When the host asks a tap to focus first, that tap only brings up the keyboard, and
+    /// clicks resume once the view has focus.
+    static func forwardsUnfocusedTap(action: TerminalTapAction, focusFirst: Bool) -> Bool {
+        action == .forwardClick && !focusFirst
+    }
+
     /// Resolves a tap to an action.
     ///
     /// Double and triple taps select text. With no application mouse reporting,

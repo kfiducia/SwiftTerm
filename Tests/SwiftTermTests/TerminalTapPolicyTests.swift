@@ -49,4 +49,13 @@ struct TerminalTapPolicyTests {
         #expect(!TerminalTapPolicy.touchActivatesLink(tapActivates: false, isPointer: false))
         #expect(!TerminalTapPolicy.touchActivatesLink(tapActivates: false, isPointer: true))
     }
+
+    /// By default an unfocused tap under mouse reporting is a click; a host that asks for focus
+    /// first gets the keyboard from that tap instead, and nothing else changes.
+    @Test func unfocusedTapForwardsUnlessHostFocusesFirst() {
+        #expect(TerminalTapPolicy.forwardsUnfocusedTap(action: .forwardClick, focusFirst: false))
+        #expect(!TerminalTapPolicy.forwardsUnfocusedTap(action: .forwardClick, focusFirst: true))
+        #expect(!TerminalTapPolicy.forwardsUnfocusedTap(action: .localSingleTap, focusFirst: false))
+        #expect(!TerminalTapPolicy.forwardsUnfocusedTap(action: .dismissSelection, focusFirst: false))
+    }
 }
