@@ -461,6 +461,8 @@ open class TerminalView: UIScrollView, UITextInputTraits, UIKeyInput, UIScrollVi
     /// True while `textInputStorage` holds placeholder spaces for text the program wrote,
     /// not typed text: see `seedTextInputPlaceholder`. The next typed text replaces it.
     var textInputStorageIsPlaceholder = false
+    /// True inside `resetInputBuffer`, when `replace` is ignored.
+    var isResettingInputBuffer = false
     /// Backspaces sent since the program last wrote output, which the screen may not show
     /// yet. Any output is taken to echo them all, since a program answers in order.
     private var backspacesSinceOutput = 0
