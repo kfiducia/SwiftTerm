@@ -144,6 +144,13 @@ extension TerminalView: UITextInput {
     }
     
     public func replace(_ range: UITextRange, withText text: String) {
+        // The keyboard applies a pending correction when told the text is about to change.
+        // During a reset the line has already changed, so the correction's backspaces
+        // would delete the wrong characters.
+        guard !isResettingInputBuffer else {
+            uitiLog("replace(withText:\(text.debugDescription)) ignored during reset \(textInputStateDescription())")
+            return
+        }
         guard let r = coerceTextRange(range) else { return }
 
         guard _markedTextRange == nil else { return }
@@ -291,9 +298,13 @@ extension TerminalView: UITextInput {
     /// Forget what the soft keyboard thinks is on the line. Call it after the app changes
     /// the line without the keyboard (keys sent directly, a paste, a cleared line): left
     /// stale, an autocorrection sends backspaces for text that is no longer there.
+    /// A correction the keyboard applies while being told of the reset is dropped.
     public func resetInputBuffer (_ loc: String = #function)
     {
         uitiLog("resetInputBuffer() from \(loc) \(textInputStateDescription())")
+        let wasResetting = isResettingInputBuffer
+        isResettingInputBuffer = true
+        defer { isResettingInputBuffer = wasResetting }
         beginTextInputEdit()
         pendingAutoPeriodDeleteWasSpace = false
         resetKoreanResyllabificationTransaction()
